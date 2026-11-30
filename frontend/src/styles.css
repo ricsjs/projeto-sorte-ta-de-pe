@@ -80,6 +80,20 @@ main { max-width: 960px; margin: 0 auto; padding: 24px 16px 56px; }
 .hero .chips { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .hero .chip { background: rgba(255, 255, 255, .04); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 12px; padding: 8px 14px; font-size: .9rem; }
 .hero .chip b { display: block; font-family: var(--num); font-size: 1.35rem; color: var(--sun); }
+/* chips clicaveis: levam ao cadastro/login ou a categoria na area de compra */
+.hero button.chip { font: inherit; font-size: .9rem; color: var(--fg); text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .1s; }
+.hero button.chip:hover { border-color: var(--accent); background: rgba(224, 173, 69, .10); }
+.hero button.chip:active { transform: translateY(1px); }
+.chip-acao { display: block; margin-top: 4px; font-size: .78rem; font-weight: 700; color: var(--accent); }
+
+/* alvo da rolagem: nao some sob o menu fixo e pisca de leve ao chegar */
+#acesso, #comprar, .categoria { scroll-margin-top: 110px; }
+.destaque { animation: destaque 1.6s ease-out; }
+@keyframes destaque {
+  0%, 35% { box-shadow: 0 0 0 3px var(--accent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+.categoria.destaque { border-radius: 12px; }
 .estoque { position: relative; z-index: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .1); margin-top: 18px; max-width: 360px; overflow: hidden; }
 .estoque i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-strong), var(--sun)); border-radius: 99px; }
 
@@ -116,6 +130,25 @@ button.ghost.danger { color: var(--danger); border-color: color-mix(in srgb, var
 .qtd { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
 .qtd button { border: 0; background: var(--surface-2); width: 42px; height: 44px; font-size: 1.3rem; color: var(--fg); cursor: pointer; }
 .qtd input { width: 64px; margin: 0; border: 0; border-radius: 0; text-align: center; font: 800 1.15rem var(--num); box-shadow: none; }
+.qtd.pequena button { width: 36px; height: 38px; font-size: 1.15rem; }
+.qtd.pequena button:disabled { opacity: .35; cursor: default; }
+.qtd.pequena input { width: 48px; font-size: 1rem; }
+
+/* catalogo: um bloco por categoria, uma linha por produto */
+.categoria { margin-bottom: 16px; }
+.categoria h3 { margin: 0 0 8px; font: 700 .78rem var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.produto { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); transition: border-color .15s; }
+.produto.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.produto-info { min-width: 0; }
+.produto-info b { display: block; }
+.produto-info span { font-size: .85rem; color: var(--muted); }
+
+/* links de download dos PDFs */
+.downloads { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); text-align: left; }
+.baixar { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); color: var(--fg); text-decoration: none; font-weight: 600; font-size: .92rem; transition: border-color .15s, filter .15s; }
+.baixar:hover { border-color: var(--accent); filter: brightness(1.1); }
+.baixar svg { flex: none; width: 20px; height: 20px; color: var(--accent); }
+
 .total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin: 14px 0; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
 .total strong { font-family: var(--num); font-size: 1.6rem; color: var(--sun); }
 

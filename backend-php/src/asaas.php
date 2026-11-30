@@ -77,18 +77,18 @@ function asaas_cliente(array $c): string
 }
 
 /** Cria a cobranca PIX e busca o QR Code. txid = id da cobranca no Asaas (pay_...). */
-function asaas_criar_pix(float $valor, array $cliente, int $qtd): array
+function asaas_criar_pix(float $valor, array $cliente, array $itens): array
 {
     if ($valor < ASAAS_VALOR_MINIMO) {
-        $falta = (int) ceil(ASAAS_VALOR_MINIMO / ($valor / $qtd) - 0.0001);
-        erro(422, 'O PIX mínimo é de R$ 5,00. Escolha pelo menos ' . $falta . ' números.');
+        erro(422, 'O PIX mínimo é de R$ 5,00. Adicione mais produtos ao pedido.');
     }
+    $numeros = numeros_dos_itens($itens);
     $cob = asaas('POST', '/payments', [
         'customer' => asaas_cliente($cliente),
         'billingType' => 'PIX',
         'value' => $valor,
         'dueDate' => date('Y-m-d', strtotime('+1 day')),
-        'description' => $qtd === 1 ? 'E-book + 1 número da sorte' : "E-book + {$qtd} números da sorte",
+        'description' => mb_substr(resumo_itens($itens) . ($numeros === 1 ? ' + 1 número da sorte' : " + {$numeros} números da sorte"), 0, 500),
         'externalReference' => 'cliente-' . $cliente['id'],
     ]);
     $qr = asaas('GET', "/payments/{$cob['id']}/pixQrCode");

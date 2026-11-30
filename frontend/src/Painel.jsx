@@ -149,9 +149,16 @@ function PainelConteudo({ eu, onSair }) {
                 {email.modo === 'real' ? `${email.remetente} via ${email.host}:${email.port}` : 'Configure backend-php/.env para enviar de verdade'}
               </span>
             </div>
-            <p className="sub" style={{ margin: '0 0 10px', fontSize: '0.85rem' }}>
-              Anexo: {email.ebook_anexo || 'nenhum e-book encontrado'}
+            <p className="sub" style={{ margin: '0 0 6px', fontSize: '0.85rem' }}>
+              PDFs entregues por link de download. Produto sem arquivo fica fora da loja:
             </p>
+            <ul style={{ margin: '0 0 12px', paddingLeft: 18, fontSize: '0.85rem' }}>
+              {(email.produtos || []).map((p) => (
+                <li key={p.id} style={{ color: p.disponivel ? 'var(--fg)' : 'var(--danger)' }}>
+                  {p.nome} · {p.disponivel ? 'ok' : <>falta <code>{p.arquivo}</code></>}
+                </li>
+              ))}
+            </ul>
             <form className="row" onSubmit={testarEmail}>
               <input id="email-teste" type="email" required placeholder="seu@email.com" value={emailTeste}
                 onChange={(e) => setEmailTeste(e.target.value)} style={{ flex: 1, minWidth: 180, marginBottom: 0 }} />
@@ -170,16 +177,17 @@ function PainelConteudo({ eu, onSair }) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>#</th><th>Sorteio</th><th>Cliente</th><th>CPF</th><th>Qtd</th><th>Valor</th><th>Status</th><th>Números</th><th>Envios</th><th>Criado</th><th></th></tr>
+              <tr><th>#</th><th>Sorteio</th><th>Cliente</th><th>CPF</th><th>Produtos</th><th>Qtd nº</th><th>Valor</th><th>Status</th><th>Números</th><th>Envios</th><th>Criado</th><th></th></tr>
             </thead>
             <tbody>
-              {vendas.length === 0 && <tr><td colSpan="11" style={{ color: 'var(--muted)' }}>Nenhuma venda ainda. Vá na Loja e faça uma compra de teste.</td></tr>}
+              {vendas.length === 0 && <tr><td colSpan="12" style={{ color: 'var(--muted)' }}>Nenhuma venda ainda. Vá na Loja e faça uma compra de teste.</td></tr>}
               {vendas.map((v) => (
                 <tr key={v.id}>
                   <td>{v.id}</td>
                   <td>{v.sorteio_nome || '—'}</td>
                   <td>{v.nome}</td>
                   <td className="mono">{v.cpf}</td>
+                  <td style={{ whiteSpace: 'normal', minWidth: 180 }}>{v.produtos}</td>
                   <td>{v.qtd}</td>
                   <td>{(v.valor ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
                   <td><span className={'pill ' + v.status}>{v.status.replace('_', ' ')}</span></td>

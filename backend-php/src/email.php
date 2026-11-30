@@ -17,7 +17,6 @@ function email_config(): array
         'from_email' => env('SMTP_FROM', env('SMTP_USER')),
         'from_name' => env('SMTP_FROM_NAME', 'Roteiro de Viagem'),
         'seguranca' => strtolower(env('SMTP_SECURITY', 'starttls')),   // starttls | ssl | none
-        'ebook' => caminho_ebook(env('EBOOK_PATH', 'assets/ebook_exemplo.pdf')),
         'regulamento_url' => env('REGULAMENTO_URL'),
     ];
 }
@@ -26,12 +25,6 @@ function email_config(): array
 function data_br(string $s): string
 {
     return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m) ? "{$m[3]}/{$m[2]}/{$m[1]}" : $s;
-}
-
-function caminho_ebook(string $p): string
-{
-    // caminho relativo e resolvido a partir da pasta do backend
-    return preg_match('#^([a-zA-Z]:[\\\\/]|/)#', $p) ? $p : BASE_DIR . '/' . $p;
 }
 
 function email_configurado(): bool
@@ -55,18 +48,20 @@ function email_status_publico(): array
         'port' => $c['port'],
         'remetente' => $c['from_email'] ? formatar_endereco($c['from_name'], $c['from_email']) : null,
         'seguranca' => $c['seguranca'],
-        'ebook_anexo' => is_file($c['ebook']) ? basename($c['ebook']) : null,
+        'produtos' => produtos_status(),   // PDFs entregues por link de download
     ];
 }
 
 // ---------------------------------------------------------------- template
 
 /**
- * E-mail de entrega com todos os numeros da compra.
+ * E-mail de entrega com todos os numeros da compra e um botao de download por produto.
+ * Os PDFs vao por link, nao em anexo: alguns passam do limite de tamanho dos provedores de e-mail.
  * @param array<array{numero:string,serie:?string,sorteio:?string}> $numeros
+ * @param array<array{nome:string,url:string}> $downloads
  * @return array{0:string,1:string,2:string} [assunto, texto, html]
  */
-function montar_entrega(string $nome, array $numeros): array
+function montar_entrega(string $nome, array $numeros, array $downloads = []): array
 {
     $c = email_config();
     $e = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
@@ -89,15 +84,34 @@ function montar_entrega(string $nome, array $numeros): array
             . $e($n['numero']) . '</td><td style="padding:10px 14px;font-size:13px;color:#a99d82;border-top:1px solid #3a3018;text-align:right">Série '
             . $e($serie) . ' · Sorteio ' . $e($sorteio) . '</td></tr>';
     }
+    $downTxt = '';
+    $downHtml = '';
+    foreach ($downloads as $d) {
+        $downTxt .= "  {$d['nome']}: {$d['url']}\n";
+        $downHtml .= '<tr><td style="padding:10px 14px;border-top:1px solid #3a3018;font-size:15px;color:#f6eedb">' . $e($d['nome'])
+            . '</td><td style="padding:10px 14px;border-top:1px solid #3a3018;text-align:right">'
+            . '<a href="' . $e($d['url']) . '" style="display:inline-block;padding:8px 14px;border-radius:8px;background:#e0ad45;color:#1a1204;font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap">Baixar PDF</a></td></tr>';
+    }
+    $blocoDownTxt = $downTxt ? "SEUS PRODUTOS (abra o link para baixar):\n{$downTxt}\n" : '';
+    $blocoDownHtml = $downHtml ? <<<HTML
+        <tr><td style="padding:0 28px 16px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#1c1810" style="background:#1c1810;border:1px solid #4a3c1c;border-radius:10px">
+            <tr><td colspan="2" style="padding:10px 14px 6px;font-size:11px;letter-spacing:.08em;font-weight:700;color:#a99d82">SEUS PRODUTOS</td></tr>
+            {$downHtml}
+          </table>
+          <p style="margin:8px 0 0;font-size:12px;color:#a99d82">Os links também ficam na sua conta, em Minhas compras.</p>
+        </td></tr>
+HTML : '';
     $titulo = $qtd === 1 ? 'aqui está o seu número da sorte' : "aqui estão os seus {$qtd} números da sorte";
     $rotulo = $qtd === 1 ? 'NÚMERO DA SORTE' : "SEUS {$qtd} NÚMEROS DA SORTE";
 
     $texto = "Olá {$primeiroNome}!\n\n"
         . "Seu pagamento foi confirmado.\n\n"
         . "{$rotulo}:\n{$linhasTxt}\n"
+        . $blocoDownTxt
         . "O sorteio é feito pela Loteria Federal.\n"
         . "{$regTxt}\n"
-        . "O seu e-book segue em anexo.\n\nBoa sorte!\n";
+        . "Boa sorte!\n";
 
     $html = <<<HTML
 <!doctype html>
@@ -117,14 +131,14 @@ function montar_entrega(string $nome, array $numeros): array
             {$linhasHtml}
           </table>
         </td></tr>
+{$blocoDownHtml}
         <tr><td style="padding:0 28px 28px;font-size:15px;line-height:1.55;color:#f6eedb">
           <p style="margin:0">O sorteio é feito pela Loteria Federal. Guarde este e-mail como comprovante. Seus números também ficam na sua conta.</p>
-          <p style="margin:12px 0 0">O seu e-book com o roteiro segue em anexo.</p>
           {$regHtml}
           <p style="margin:18px 0 0;font-family:Georgia,'Times New Roman',serif;font-size:17px;color:#e0ad45">Boa sorte!</p>
         </td></tr>
       </table>
-      <p style="font-size:12px;color:#7d735e;margin:16px 0 0">Você recebeu este e-mail porque comprou o e-book.</p>
+      <p style="font-size:12px;color:#7d735e;margin:16px 0 0">Você recebeu este e-mail porque fez uma compra na loja A Sorte Tá de Pé.</p>
     </td></tr>
   </table>
 </body></html>
@@ -328,11 +342,12 @@ function explicar_auth(SmtpAuthErro $e): string
 /**
  * Envia um e-mail. Retorna ['status' => enviado|simulado|falha, 'detalhe' => string].
  * Nunca lanca excecao: quem chama decide o que fazer com a falha.
+ * $anexo: caminho de um PDF opcional (a entrega da loja usa links, sem anexo).
  */
-function enviar_email(string $destino, string $assunto, string $texto, ?string $html = null, bool $anexarEbook = true): array
+function enviar_email(string $destino, string $assunto, string $texto, ?string $html = null, ?string $anexo = null): array
 {
     $c = email_config();
-    $anexo = ($anexarEbook && is_file($c['ebook'])) ? $c['ebook'] : null;
+    $anexo = ($anexo !== null && is_file($anexo)) ? $anexo : null;
     $mensagem = montar_mime($c, $destino, $assunto, $texto, $html, $anexo);
 
     if (!email_configurado()) {

@@ -41,7 +41,7 @@ export const api = {
 
   // loja
   lojaStatus: () => req('/api/loja/status'),
-  criarVenda: (qtd) => req('/api/vendas', { method: 'POST', body: { qtd } }),
+  criarVenda: (itens) => req('/api/vendas', { method: 'POST', body: { itens } }),   // [{ produto, qtd }]
   verVenda: (id) => req(`/api/vendas/${id}`),
   simularPagamento: (id) => req(`/api/vendas/${id}/simular-pagamento`, { method: 'POST' }),
   retornoInfinitepay: (dados) => req('/api/pagamento/infinitepay/retorno', { method: 'POST', body: dados }),

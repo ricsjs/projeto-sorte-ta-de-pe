@@ -57,14 +57,15 @@ function url_publica(): string
 }
 
 /** Cria o link de pagamento. Valores vao em centavos. */
-function infinitepay_criar_link(float $valor, array $cliente, int $qtd): array
+function infinitepay_criar_link(float $valor, array $cliente, array $itens): array
 {
     $nsu = 'ns-' . bin2hex(random_bytes(8));
-    $unitario = (int) round($valor * 100 / $qtd);
     $r = infinitepay('/links', [
         'handle' => env('INFINITEPAY_HANDLE'),
         'order_nsu' => $nsu,
-        'items' => [['quantity' => $qtd, 'price' => $unitario, 'description' => 'E-book + número da sorte']],
+        // um item por produto; a soma em centavos bate com o valor da venda
+        'items' => array_map(fn($i) => ['quantity' => (int) $i['qtd'], 'price' => (int) round($i['valor_unitario'] * 100),
+                                        'description' => $i['nome']], $itens),
         'customer' => [
             'name' => $cliente['nome'],
             'email' => $cliente['email'],

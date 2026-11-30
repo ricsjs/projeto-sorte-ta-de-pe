@@ -1,8 +1,9 @@
 <?php
 /**
  * Regras de negocio.
- * Fluxo: cliente se cadastra uma vez, entra na conta e compra quantos numeros quiser.
- * Cada compra gera um PIX de (quantidade x valor). Ao pagar, todos os numeros sao reservados de uma vez.
+ * Fluxo: cliente se cadastra uma vez, entra na conta e compra produtos do catalogo (src/produtos.php).
+ * Cada compra junta varios produtos num PIX so. Cada produto da um tanto de numeros da sorte;
+ * ao pagar, todos os numeros da compra sao reservados de uma vez e os PDFs seguem por link de download.
  *
  * Pagamento e REAL com PAGAMENTO=asaas (src/asaas.php) ou PAGAMENTO=infinitepay (src/infinitepay.php);
  * senao e simulado pelo botao da tela.
@@ -13,6 +14,7 @@
 
 declare(strict_types=1);
 
+/** Limite de numeros da sorte gerados por uma compra. */
 const MAX_POR_COMPRA = 100;
 
 /** Estoque de um sorteio (padrao: o ativo). Sem sorteio ativo, tudo zero. */
@@ -169,7 +171,12 @@ function rota_logout(): void
 function rota_minha_conta(): void
 {
     $c = cliente_atual();
-    $compras = todos('SELECT id, qtd, valor, status, criado_em, pago_em FROM vendas WHERE cliente_id=? ORDER BY id DESC', [$c['id']]);
+    $vendas = todos('SELECT id, qtd, valor, status, criado_em, pago_em, token_download FROM vendas WHERE cliente_id=? ORDER BY id DESC', [$c['id']]);
+    $itens = itens_das_vendas($vendas);
+    $compras = array_map(fn($v) => array_diff_key($v, ['token_download' => 1]) + [
+        'itens' => $itens[$v['id']],
+        'downloads' => downloads_da_venda($v, $itens[$v['id']]),
+    ], $vendas);
     $numeros = todos("SELECT n.numero, n.serie, n.sorteio, s.nome AS sorteio_nome, n.status, n.venda_id, n.atribuido_em
                         FROM numeros n JOIN vendas v ON v.id=n.venda_id JOIN sorteios s ON s.id=n.sorteio_id
                        WHERE v.cliente_id=? ORDER BY n.id", [$c['id']]);
@@ -190,13 +197,13 @@ function modo_pagamento(): string
 }
 
 /** Cobranca: Asaas ou InfinitePay quando ativos, senao um codigo falso para a simulacao. */
-function criar_cobranca_pix(float $valor, array $cliente, int $qtd): array
+function criar_cobranca_pix(float $valor, array $cliente, array $itens): array
 {
     if (asaas_ativo()) {
-        return asaas_criar_pix($valor, $cliente, $qtd);
+        return asaas_criar_pix($valor, $cliente, $itens);
     }
     if (infinitepay_ativo()) {
-        return infinitepay_criar_link($valor, $cliente, $qtd);
+        return infinitepay_criar_link($valor, $cliente, $itens);
     }
     $txid = 'mock-' . substr(bin2hex(random_bytes(8)), 0, 12);
     $brcode = '00020126580014BR.GOV.BCB.PIX0136' . $txid
@@ -213,20 +220,22 @@ function registrar_envio(int $vendaId, string $canal, string $destino, string $m
 }
 
 /** MOCK do WhatsApp. Trocar pela chamada ao provedor quando o numero Business estiver aprovado. */
-function entregar_whatsapp(array $venda, array $numeros): array
+function entregar_whatsapp(array $venda, array $numeros, array $downloads): array
 {
     $primeiro = explode(' ', trim($venda['nome']))[0];
     $lista = implode(', ', array_column($numeros, 'numero'));
     $qtd = count($numeros);
+    $links = implode('', array_map(fn($d) => "- {$d['nome']}: {$d['url']}\n", $downloads));
     $msg = "Ola {$primeiro}! Seu pagamento foi confirmado.\n"
         . ($qtd === 1 ? "Seu NUMERO DA SORTE e: {$lista}\n" : "Seus {$qtd} NUMEROS DA SORTE: {$lista}\n")
         . 'Sorteio: ' . data_br((string) $numeros[0]['sorteio']) . " pela Loteria Federal.\n"
-        . 'Segue em anexo o seu e-book e o regulamento. Boa sorte!';
+        . ($links ? "Baixe seus produtos:\n{$links}" : '')
+        . 'Boa sorte!';
     return ['mensagem' => $msg, 'status' => 'simulado', 'detalhe' => 'WhatsApp ainda nao integrado'];
 }
 
 /**
- * Envia os numeros por WhatsApp e e-mail e registra cada tentativa.
+ * Envia os numeros e os links de download por WhatsApp e e-mail e registra cada tentativa.
  * Roda depois de responder ao cliente, porque SMTP pode demorar e o webhook espera ~1s.
  */
 function disparar_entrega(int $vendaId): array
@@ -240,8 +249,9 @@ function disparar_entrega(int $vendaId): array
     // a venda guarda o nome civil (vai para a Capemisa); as mensagens usam o nome social, se houver
     $cliente = $venda['cliente_id'] ? um('SELECT nome, nome_social FROM clientes WHERE id=?', [$venda['cliente_id']]) : null;
     $tratamento = $cliente ? nome_tratamento($cliente) : $venda['nome'];
-    $wa = entregar_whatsapp(['nome' => $tratamento] + $venda, $numeros);
-    [$assunto, $texto, $html] = montar_entrega($tratamento, $numeros);
+    $downloads = downloads_da_venda($venda, null, true);
+    $wa = entregar_whatsapp(['nome' => $tratamento] + $venda, $numeros, $downloads);
+    [$assunto, $texto, $html] = montar_entrega($tratamento, $numeros, $downloads);
     $em = enviar_email($venda['email'], $assunto, $texto, $html);
 
     // qualquer canal com falha deixa a venda em falha_envio, para o operador ver e reenviar
@@ -310,7 +320,7 @@ function rota_loja_status(): void
     json([
         'sorteio' => $s ? ['nome' => $s['nome'], 'data_sorteio' => $s['data_sorteio']] : null,
         'pausada' => cfg('vendas_pausadas') === '1',
-        'valor' => (float) cfg('valor_ebook'),
+        'produtos' => produtos_publicos(),
         'livres' => $livres,
         'max_por_compra' => min(MAX_POR_COMPRA, $livres),
         'total' => estoque()['total'],
@@ -318,27 +328,38 @@ function rota_loja_status(): void
     ]);
 }
 
-/** Nova compra do cliente logado: quantidade de numeros -> um PIX com o valor total. */
+/**
+ * Nova compra do cliente logado: {itens: [{produto, qtd}]} -> um PIX com o valor total.
+ * vendas.qtd guarda o total de numeros da sorte que a compra vai receber.
+ */
 function rota_criar_venda(): void
 {
     $c = cliente_atual();
-    $qtd = (int) (corpo_json()['qtd'] ?? 1);
-    if ($qtd < 1 || $qtd > MAX_POR_COMPRA) erro(422, 'Quantidade deve ser entre 1 e ' . MAX_POR_COMPRA);
+    $itens = itens_do_pedido(corpo_json());
+    $qtd = numeros_dos_itens($itens);
+    if ($qtd > MAX_POR_COMPRA) erro(422, 'Cada compra gera no máximo ' . MAX_POR_COMPRA . " números da sorte. Este pedido daria {$qtd}.");
     if (cfg('vendas_pausadas') === '1') erro(409, 'Vendas pausadas no momento');
     $sorteio = sorteio_ativo() ?? erro(409, 'Nenhum sorteio aberto no momento');
     $livres = estoque()['livres'];
     if ($livres === 0) erro(409, 'Numeros esgotados');
-    if ($qtd > $livres) erro(409, "Só restam {$livres} números disponíveis");
+    if ($qtd > $livres) erro(409, "Este pedido daria {$qtd} números da sorte, mas só restam {$livres}");
 
-    $unit = (float) cfg('valor_ebook');
-    $valor = round($unit * $qtd, 2);
-    $pix = criar_cobranca_pix($valor, $c, $qtd);
-    // dados do cliente sao copiados para a venda: a planilha da Capemisa sai com o titular da compra
-    q('INSERT INTO vendas (cliente_id,sorteio_id,qtd,nome,cpf,whatsapp,email,valor,txid,pix_copia_cola,pix_qrcode,link_pagamento)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        [$c['id'], $sorteio['id'], $qtd, $c['nome'], $c['cpf'], $c['whatsapp'], $c['email'], $valor,
-         $pix['txid'], $pix['pix_copia_cola'], $pix['pix_qrcode'], $pix['link_pagamento']]);
-    json(['venda_id' => (int) db()->lastInsertId(), 'qtd' => $qtd, 'valor_unitario' => $unit] + $pix + ['valor' => $valor]);
+    $valor = valor_dos_itens($itens);
+    $pix = criar_cobranca_pix($valor, $c, $itens);
+    $id = transacao(function () use ($c, $sorteio, $qtd, $valor, $pix, $itens) {
+        // dados do cliente sao copiados para a venda: a planilha da Capemisa sai com o titular da compra
+        q('INSERT INTO vendas (cliente_id,sorteio_id,qtd,nome,cpf,whatsapp,email,valor,txid,pix_copia_cola,pix_qrcode,link_pagamento,token_download)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            [$c['id'], $sorteio['id'], $qtd, $c['nome'], $c['cpf'], $c['whatsapp'], $c['email'], $valor,
+             $pix['txid'], $pix['pix_copia_cola'], $pix['pix_qrcode'], $pix['link_pagamento'], bin2hex(random_bytes(16))]);
+        $id = (int) db()->lastInsertId();
+        foreach ($itens as $i) {
+            q('INSERT INTO venda_itens (venda_id,produto,nome,qtd,valor_unitario,numeros_por_unidade) VALUES (?,?,?,?,?,?)',
+                [$id, $i['produto'], $i['nome'], $i['qtd'], $i['valor_unitario'], $i['numeros_por_unidade']]);
+        }
+        return $id;
+    });
+    json(['venda_id' => $id, 'qtd' => $qtd, 'itens' => $itens] + $pix + ['valor' => $valor]);
 }
 
 /** Detalhe de uma compra. So o dono ve. */
@@ -351,7 +372,9 @@ function rota_ver_venda(int $id): void
     if ($pagaAgora) {
         $v = um($sql, [$id, $c['id']]);
     }
-    unset($v['conferido_em']);
+    $v['itens'] = itens_da_venda($v);
+    $v['downloads'] = downloads_da_venda($v, $v['itens']);
+    unset($v['conferido_em'], $v['token_download']);
     $v['numeros'] = todos('SELECT numero, serie, sorteio, status FROM numeros WHERE venda_id=? ORDER BY id', [$id]);
     $v['pagamento'] = modo_pagamento();
     if ($pagaAgora) {
@@ -528,8 +551,10 @@ function rota_listar_vendas(): void
                  WHERE v.nome LIKE ? OR v.cpf LIKE ? OR v.email LIKE ? OR v.txid LIKE ?
                     OR EXISTS (SELECT 1 FROM numeros n WHERE n.venda_id=v.id AND n.numero LIKE ?)
                  ORDER BY v.id DESC", [$like, $like, $like, $like, $like]);
+    $itens = itens_das_vendas($vendas);
     // a imagem do QR Code pesa alguns KB por venda e o painel nao usa
-    json(array_map(fn($v) => array_diff_key($v, ['pix_qrcode' => 1, 'conferido_em' => 1]), $vendas));
+    json(array_map(fn($v) => array_diff_key($v, ['pix_qrcode' => 1, 'conferido_em' => 1, 'token_download' => 1])
+        + ['produtos' => resumo_itens($itens[$v['id']])], $vendas));
 }
 
 function rota_listar_clientes(): void
@@ -575,10 +600,13 @@ function rota_email_teste(): void
 {
     $para = trim((string) (corpo_json()['para'] ?? ''));
     if (strlen($para) < 5) erro(422, 'Informe o e-mail de destino');
+    // links de exemplo: apontam para a loja, nao liberam nenhum PDF
+    $exemplos = array_map(fn($p) => ['nome' => $p['nome'] . ' (exemplo)', 'url' => url_publica() . '/'],
+        array_slice(produtos_publicos(), 0, 2));
     [$assunto, $texto, $html] = montar_entrega('Teste do Sistema', [
         ['numero' => '000000', 'serie' => 'TESTE', 'sorteio' => '2026-11-28'],
         ['numero' => '000001', 'serie' => 'TESTE', 'sorteio' => '2026-11-28'],
-    ]);
+    ], $exemplos);
     json(enviar_email($para, '[TESTE] ' . $assunto, $texto, $html));
 }
 
@@ -611,7 +639,7 @@ function rota_exportar_capemisa(): void
 /** Apaga vendas e numeros. Clientes e sorteios cadastrados sao mantidos. So para o POC. */
 function rota_reset(): void
 {
-    foreach (['envios', 'numeros', 'vendas', 'lotes'] as $t) {
+    foreach (['envios', 'numeros', 'venda_itens', 'vendas', 'lotes'] as $t) {
         db()->exec("DELETE FROM {$t}");
     }
     set_cfg('vendas_pausadas', '0');

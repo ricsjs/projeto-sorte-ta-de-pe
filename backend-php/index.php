@@ -13,6 +13,7 @@ require __DIR__ . '/src/db.php';
 require __DIR__ . '/src/email.php';
 require __DIR__ . '/src/planilha.php';
 require __DIR__ . '/src/app.php';
+require __DIR__ . '/src/produtos.php';
 require __DIR__ . '/src/asaas.php';
 require __DIR__ . '/src/infinitepay.php';
 require __DIR__ . '/src/operadores.php';
@@ -46,6 +47,7 @@ $rotas = [
     ['POST', '#^/api/webhook/infinitepay$#', 'rota_webhook', 'publico'],    // chamado pela InfinitePay
     ['POST', '#^/api/pagamento/infinitepay/retorno$#', 'rota_retorno_infinitepay', 'publico'],   // exige sessao de cliente
     ['POST', '#^/api/webhook/asaas$#', 'rota_webhook_asaas', 'publico'],    // chamado pelo Asaas
+    ['GET', '#^/api/downloads/([a-f0-9]{32})/([a-z0-9-]+)$#', 'rota_download', 'publico'],   // o token da venda libera
 
     ['POST', '#^/api/painel/login$#', 'rota_painel_login', 'publico'],
     ['POST', '#^/api/painel/logout$#', 'rota_painel_logout', 'publico'],
@@ -86,7 +88,8 @@ if (str_starts_with($caminho, '/api/')) {
                 if ($acesso !== 'publico') {
                     operador_atual($acesso === 'admin');   // bloqueia sem login de operador
                 }
-                $args = array_map('intval', array_slice($mt, 1));
+                // ids numericos viram int; o resto (token, produto) segue como texto
+                $args = array_map(fn($a) => ctype_digit($a) ? (int) $a : $a, array_slice($mt, 1));
                 $fn(...$args);
                 exit;
             }

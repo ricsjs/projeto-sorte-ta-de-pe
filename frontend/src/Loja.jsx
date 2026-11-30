@@ -6,7 +6,34 @@ const cpfFmt = (c) => (c || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})(\d{3}
 const dataFmt = (s) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')
 const STATUS = {
   aguardando_pagamento: 'Aguardando pagamento', pago: 'Pago, enviando', entregue: 'Entregue',
-  falha_envio: 'Pago, reenvio pendente', sem_numero: 'Pago, roteiros pendentes', cancelado: 'Cancelada',
+  falha_envio: 'Pago, reenvio pendente', sem_numero: 'Pago, números pendentes', cancelado: 'Cancelada',
+}
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`
+const resumo = (itens = []) => itens.map((i) => `${i.qtd}× ${i.nome}`).join(', ')
+const MAX_UNIDADES = 50   // por produto, igual ao backend
+
+// produtos do catalogo agrupados por categoria, na ordem em que chegam
+function agrupar(produtos = []) {
+  const m = new Map()
+  for (const p of produtos) {
+    if (!m.has(p.categoria)) m.set(p.categoria, { id: p.categoria, nome: p.categoria_nome, produtos: [] })
+    m.get(p.categoria).produtos.push(p)
+  }
+  return [...m.values()]
+}
+
+function Downloads({ downloads }) {
+  if (!downloads?.length) return null
+  return (
+    <div className="downloads">
+      {downloads.map((d) => (
+        <a key={d.produto} className="baixar" href={d.url} download>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+          <span>{d.nome}</span>
+        </a>
+      ))}
+    </div>
+  )
 }
 
 export default function Loja() {
@@ -41,12 +68,12 @@ export default function Loja() {
 
   return (
     <>
-      <Topo status={status} />
+      <Topo status={status} logado={!!conta} />
       {!conta && <>
         <ol className="passos">
           <li><span className="n">1</span><span><b>Crie sua conta</b>Uma vez só, com seu CPF.</span></li>
-          <li><span className="n">2</span><span><b>Escolha a quantidade de roteiros</b>Pague tudo num único PIX.</span></li>
-          <li><span className="n">3</span><span><b>Receba na hora</b>Seus roteiros por e-mail e WhatsApp.</span></li>
+          <li><span className="n">2</span><span><b>Escolha seus produtos</b>Cada um vale números da sorte. Pague tudo num único PIX.</span></li>
+          <li><span className="n">3</span><span><b>Receba na hora</b>Seus PDFs e números por e-mail.</span></li>
         </ol>
         <Acesso onEntrou={carregarConta} />
       </>}
@@ -56,16 +83,33 @@ export default function Loja() {
   )
 }
 
-function Topo({ status }) {
+// rola ate o primeiro alvo que existir na tela e destaca por um instante
+function irPara(...ids) {
+  const el = ids.map((id) => document.getElementById(id)).find(Boolean)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  el.classList.remove('destaque'); void el.offsetWidth; el.classList.add('destaque')
+  setTimeout(() => el.classList.remove('destaque'), 1600)
+}
+
+function Topo({ status, logado }) {
+  // deslogado: cadastro/login; logado: o bloco da categoria (ou o card de compra, se a loja estiver fechada)
+  const abrir = (cat) => (logado ? irPara(`cat-${cat}`, 'comprar') : irPara('acesso'))
   const vendidos = Math.max(0, (status.total ?? 0) - status.livres)
   return (
     <section className="card hero">
       <span className="tag">E-book + sorteio pela Loteria Federal</span>
-      <h1>Seu roteiro de viagem que concorre no sorteio</h1>
-      <p>Cada roteiro te coloca no sorteio. Quanto mais roteiros, mais chances você tem.</p>
+      <h1>Sua viagem que concorre no sorteio</h1>
+      <p>Roteiros, manuais de mala e livros para colorir. Cada produto vale números da sorte: quanto mais números, mais chances você tem.</p>
       {status.sorteio && <p style={{ margin: '0 0 12px' }}><b>{status.sorteio.nome}</b>{status.sorteio.data_sorteio && ` · sorteio em ${status.sorteio.data_sorteio.split('-').reverse().join('/')}`}</p>}
       <div className="chips">
-        <div className="chip"><b>{brl(status.valor)}</b>por roteiro</div>
+        {agrupar(status.produtos).map((c) => (
+          <button type="button" className="chip" key={c.id} onClick={() => abrir(c.id)}
+            aria-label={`${c.nome}: ${logado ? 'escolher' : 'criar conta ou entrar para comprar'}`}>
+            <b>{brl(c.produtos[0].valor)}</b>{c.nome} · {plural(c.produtos[0].numeros, 'número', 'números')}
+            <span className="chip-acao">{logado ? 'Escolher' : 'Comprar'} →</span>
+          </button>
+        ))}
       </div>
       {status.total > 0 && <div className="estoque" aria-hidden="true"><i style={{ width: `${Math.min(100, (vendidos / status.total) * 100)}%` }} /></div>}
     </section>
@@ -89,13 +133,13 @@ function Acesso({ onEntrou }) {
   }
 
   return (
-    <form className="card" onSubmit={enviar}>
+    <form className="card" id="acesso" onSubmit={enviar}>
       <div className="tabs" role="tablist">
         <button type="button" role="tab" className={modo === 'cadastro' ? 'on' : ''} onClick={() => { setModo('cadastro'); setErro('') }}>Criar conta</button>
         <button type="button" role="tab" className={modo === 'login' ? 'on' : ''} onClick={() => { setModo('login'); setErro('') }}>Já tenho conta</button>
       </div>
       {modo === 'cadastro' ? <>
-        <p className="sub">O CPF identifica o titular dos roteiros no sorteio. Depois é só entrar e comprar quantos quiser.</p>
+        <p className="sub">O CPF identifica o titular dos números no sorteio. Depois é só entrar e comprar quantos quiser.</p>
         <div className="campos">
           <div><label htmlFor="c-nome">Nome completo</label><input id="c-nome" value={f.nome} onChange={set('nome')} required autoComplete="name" /></div>
           <div><label htmlFor="c-social">Nome social (opcional)</label><input id="c-social" value={f.nome_social} onChange={set('nome_social')} maxLength={150} placeholder="como prefere ser chamado(a)" /></div>
@@ -161,21 +205,31 @@ function Bilhete({ n, grande }) {
 }
 
 function Conta({ conta, status, onSair, onComprou, onEditou }) {
-  const [qtd, setQtd] = useState(1)
+  const [carrinho, setCarrinho] = useState({})   // { produto_id: qtd }
   const [editando, setEditando] = useState(false)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
   const { cliente, compras, numeros } = conta
   const tratamento = cliente.nome_social || cliente.nome
-  const max = Math.max(1, status.max_por_compra)
-  const fechada = status.pausada || status.livres === 0
+  const produtos = status.produtos || []
+  const max = Math.max(0, status.max_por_compra)
+  const fechada = status.pausada || status.livres === 0 || produtos.length === 0
   const pendentes = compras.filter((c) => c.status === 'aguardando_pagamento')
-  const ajustar = (v) => setQtd(Math.min(max, Math.max(1, v)))
+  const ajustar = (id, v) => setCarrinho({ ...carrinho, [id]: Math.min(MAX_UNIDADES, Math.max(0, Number.isFinite(v) ? v : 0)) })
+
+  const itens = produtos.filter((p) => carrinho[p.id] > 0).map((p) => ({ ...p, qtd: carrinho[p.id] }))
+  const totalValor = Math.round(itens.reduce((s, i) => s + i.qtd * i.valor, 0) * 100) / 100
+  const totalNumeros = itens.reduce((s, i) => s + i.qtd * i.numeros, 0)
+  const passou = totalNumeros > max
+
+  // um link por produto, juntando todas as compras pagas
+  const meusDownloads = [...new Map(compras.flatMap((c) => c.downloads || []).map((d) => [d.produto, d])).values()]
 
   async function comprar() {
     setErro(''); setCarregando(true)
     try {
-      const r = await api.criarVenda(qtd)
+      const r = await api.criarVenda(itens.map((i) => ({ produto: i.id, qtd: i.qtd })))
+      setCarrinho({})
       if (r.link_pagamento && !r.pix_copia_cola) { window.location.href = r.link_pagamento; return }
       onComprou(r.venda_id)
     } catch (err) { setErro(err.message) } finally { setCarregando(false) }
@@ -195,26 +249,38 @@ function Conta({ conta, status, onSair, onComprou, onEditou }) {
 
       {editando && <EditarCadastro cliente={cliente} onSalvou={async () => { await onEditou(); setEditando(false) }} />}
 
-      <div className="card">
-        <h2>Comprar roteiros</h2>
-        {fechada ? <p className="sub">{!status.sorteio ? 'Nenhum sorteio aberto no momento. Volte em breve.' : status.livres === 0 ? 'Os roteiros deste sorteio esgotaram. Volte em breve.' : 'Vendas pausadas no momento. Volte em breve.'}</p> : <>
-          <div className="row" style={{ gap: 10 }}>
-            <div className="qtd">
-              <button onClick={() => ajustar(qtd - 1)} aria-label="Diminuir">−</button>
-              <input id="qtd" type="number" min="1" max={max} value={qtd} aria-label="Quantidade de roteiros" onChange={(e) => ajustar(parseInt(e.target.value || '1', 10))} />
-              <button onClick={() => ajustar(qtd + 1)} aria-label="Aumentar">+</button>
+      <div className="card" id="comprar">
+        <h2>Comprar</h2>
+        {fechada ? <p className="sub">{!status.sorteio ? 'Nenhum sorteio aberto no momento. Volte em breve.' : status.livres === 0 ? 'Os números deste sorteio esgotaram. Volte em breve.' : produtos.length === 0 ? 'Nenhum produto disponível no momento. Volte em breve.' : 'Vendas pausadas no momento. Volte em breve.'}</p> : <>
+          {agrupar(produtos).map((cat) => (
+            <div className="categoria" id={`cat-${cat.id}`} key={cat.id}>
+              <h3>{cat.nome}</h3>
+              {cat.produtos.map((p) => {
+                const q = carrinho[p.id] || 0
+                return (
+                  <div className={`produto ${q > 0 ? 'on' : ''}`} key={p.id}>
+                    <div className="produto-info">
+                      <b>{p.curto}</b>
+                      <span>{brl(p.valor)} · ganha {plural(p.numeros, 'número', 'números')}</span>
+                    </div>
+                    <div className="qtd pequena">
+                      <button onClick={() => ajustar(p.id, q - 1)} disabled={q === 0} aria-label={`Diminuir ${p.nome}`}>−</button>
+                      <input type="number" min="0" max={MAX_UNIDADES} value={q} aria-label={`Quantidade de ${p.nome}`} onChange={(e) => ajustar(p.id, parseInt(e.target.value || '0', 10))} />
+                      <button onClick={() => ajustar(p.id, q + 1)} aria-label={`Aumentar ${p.nome}`}>+</button>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-            {[1, 5, 10, 20].filter((n) => n <= max).map((n) => (
-              <button key={n} className={`ghost ${qtd === n ? 'on' : ''}`} onClick={() => setQtd(n)}>{n} {n === 1 ? 'roteiro' : 'roteiros'}</button>
-            ))}
-          </div>
+          ))}
           <div className="total">
-            <span>{qtd} {qtd === 1 ? 'roteiro' : 'roteiros'} × {brl(status.valor)}</span>
-            <strong>{brl(qtd * status.valor)}</strong>
+            <span>{itens.length === 0 ? 'Escolha seus produtos acima' : <>Você ganha <b style={{ color: 'var(--fg)' }}>{plural(totalNumeros, 'número da sorte', 'números da sorte')}</b></>}</span>
+            <strong>{brl(totalValor)}</strong>
           </div>
+          {passou && <p className="err">Este pedido daria {totalNumeros} números, mas cada compra pode gerar até {max}. Tire alguns produtos ou faça outra compra depois.</p>}
           {erro && <p className="err">{erro}</p>}
-          <button className="primary" disabled={carregando} onClick={comprar}>{carregando ? 'Gerando PIX...' : `Gerar PIX de ${brl(qtd * status.valor)}`}</button>
-          <p className="sub" style={{ margin: '10px 0 0', fontSize: '.85rem' }}>Até {max} roteiros por compra. Pode comprar quantas vezes quiser.</p>
+          <button className="primary" disabled={carregando || itens.length === 0 || passou} onClick={comprar}>{carregando ? 'Gerando PIX...' : itens.length === 0 ? 'Gerar PIX' : `Gerar PIX de ${brl(totalValor)}`}</button>
+          <p className="sub" style={{ margin: '10px 0 0', fontSize: '.85rem' }}>Junte produtos diferentes num PIX só. Até {max} números por compra. Pode comprar quantas vezes quiser.</p>
         </>}
       </div>
 
@@ -223,7 +289,7 @@ function Conta({ conta, status, onSair, onComprou, onEditou }) {
           <h2>PIX aguardando pagamento</h2>
           {pendentes.map((c) => (
             <div key={c.id} className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}>
-              <span>Compra #{c.id} · {c.qtd} {c.qtd === 1 ? 'roteiro' : 'roteiros'} · <b>{brl(c.valor)}</b></span>
+              <span>Compra #{c.id} · {resumo(c.itens)} · <b>{brl(c.valor)}</b></span>
               <button className="ghost" onClick={() => onComprou(c.id)}>Ver PIX</button>
             </div>
           ))}
@@ -232,24 +298,32 @@ function Conta({ conta, status, onSair, onComprou, onEditou }) {
 
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>Meus roteiros</h2>
-          <span className="pill pago">{conta.total_numeros} {conta.total_numeros === 1 ? 'roteiro' : 'roteiros'}</span>
+          <h2 style={{ margin: 0 }}>Meus números da sorte</h2>
+          <span className="pill pago">{plural(conta.total_numeros, 'número', 'números')}</span>
         </div>
         {numeros.length === 0
-          ? <p className="sub" style={{ margin: 0 }}>Você ainda não tem roteiros. Faça sua primeira compra acima.</p>
+          ? <p className="sub" style={{ margin: 0 }}>Você ainda não tem números. Cada produto comprado te dá números da sorte.</p>
           : <div className="bilhetes">{numeros.map((n) => <Bilhete key={`${n.venda_id}-${n.numero}`} n={n} />)}</div>}
       </div>
+
+      {meusDownloads.length > 0 && (
+        <div className="card">
+          <h2>Meus produtos</h2>
+          <p className="sub" style={{ marginTop: -6 }}>Baixe seus PDFs quando quiser.</p>
+          <Downloads downloads={meusDownloads} />
+        </div>
+      )}
 
       {compras.length > 0 && (
         <div className="card">
           <h2>Minhas compras</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Compra</th><th>Data</th><th>Roteiros</th><th>Valor</th><th>Situação</th></tr></thead>
+              <thead><tr><th>Compra</th><th>Data</th><th>Produtos</th><th>Números</th><th>Valor</th><th>Situação</th></tr></thead>
               <tbody>
                 {compras.map((c) => (
                   <tr key={c.id}>
-                    <td>#{c.id}</td><td>{dataFmt(c.criado_em)}</td><td>{c.qtd}</td><td>{brl(c.valor)}</td>
+                    <td>#{c.id}</td><td>{dataFmt(c.criado_em)}</td><td style={{ whiteSpace: 'normal', minWidth: 200 }}>{resumo(c.itens)}</td><td>{c.qtd}</td><td>{brl(c.valor)}</td>
                     <td><span className={`pill ${c.status}`}>{STATUS[c.status] || c.status}</span></td>
                   </tr>
                 ))}
@@ -294,12 +368,16 @@ function Compra({ id, onVoltar }) {
         <span className="selo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"><path d="M5 12l5 5L20 7" /></svg></span>
         <h1>Pagamento confirmado!</h1>
         <p className="sub" style={{ margin: 0 }}>
-          {venda.status === 'pago' && 'Enviando seus roteiros por e-mail e WhatsApp...'}
-          {venda.status === 'entregue' && `Enviamos ${ativos.length === 1 ? 'seu roteiro' : `seus ${ativos.length} roteiros`} para ${venda.email}.`}
-          {venda.status === 'falha_envio' && 'Seus roteiros estão garantidos. O envio da mensagem falhou e nossa equipe vai reenviar.'}
+          {venda.status === 'pago' && 'Enviando seus produtos e números por e-mail...'}
+          {venda.status === 'entregue' && `Enviamos seus produtos e ${ativos.length === 1 ? 'seu número' : `seus ${ativos.length} números`} para ${venda.email}.`}
+          {venda.status === 'falha_envio' && 'Seus produtos e números estão garantidos. O envio do e-mail falhou e nossa equipe vai reenviar.'}
         </p>
         <div className="bilhetes">{ativos.map((n) => <Bilhete key={n.numero} n={n} grande={ativos.length <= 4} />)}</div>
-        <button className="primary" style={{ maxWidth: 340 }} onClick={onVoltar}>Ver minha conta e comprar mais</button>
+        {venda.downloads?.length > 0 && <>
+          <h2 style={{ marginTop: 6 }}>Baixe seus produtos</h2>
+          <Downloads downloads={venda.downloads} />
+        </>}
+        <button className="primary" style={{ maxWidth: 340, marginTop: 18 }} onClick={onVoltar}>Ver minha conta e comprar mais</button>
       </div>
     )
   }
@@ -307,8 +385,9 @@ function Compra({ id, onVoltar }) {
   if (venda.status === 'sem_numero') {
     return (
       <div className="card">
-        <h1>Pagamento recebido, roteiros pendentes</h1>
-        <p className="sub">Os roteiros acabaram no momento do seu pagamento. A equipe foi avisada e seus {venda.qtd} roteiros serão liberados em breve.</p>
+        <h1>Pagamento recebido, números pendentes</h1>
+        <p className="sub">Os números acabaram no momento do seu pagamento. A equipe foi avisada e seus {venda.qtd} números serão liberados em breve. Seus produtos já estão liberados.</p>
+        <Downloads downloads={venda.downloads} />
         <button className="ghost" onClick={onVoltar}>Voltar para minha conta</button>
       </div>
     )
@@ -319,10 +398,10 @@ function Compra({ id, onVoltar }) {
       <div className="card">
         <h1>Finalize o pagamento</h1>
         <div className="total" style={{ marginTop: 10 }}>
-          <span>{venda.qtd} {venda.qtd === 1 ? 'roteiro' : 'roteiros'} · aguardando pagamento</span>
+          <span>{resumo(venda.itens)} · {plural(venda.qtd, 'número', 'números')}</span>
           <strong>{brl(venda.valor)}</strong>
         </div>
-        <p className="sub">O pagamento é feito na página segura da InfinitePay, por PIX ou cartão. Depois de pagar, você volta para cá e vê seus roteiros.</p>
+        <p className="sub">O pagamento é feito na página segura da InfinitePay, por PIX ou cartão. Depois de pagar, você volta para cá e vê seus números e produtos.</p>
         <a className="primary botao-link" href={venda.link_pagamento}>Pagar com PIX ou cartão</a>
         <p className="sub" style={{ fontSize: '.88rem' }}>Já pagou? Esta tela atualiza sozinha quando o pagamento for confirmado.</p>
         <button className="ghost" onClick={onVoltar}>Voltar para minha conta</button>
@@ -334,7 +413,7 @@ function Compra({ id, onVoltar }) {
     <div className="card">
       <h1>Pague com PIX</h1>
       <div className="total" style={{ marginTop: 10 }}>
-        <span>{venda.qtd} {venda.qtd === 1 ? 'roteiro' : 'roteiros'} · aguardando pagamento</span>
+        <span>{resumo(venda.itens)} · {plural(venda.qtd, 'número', 'números')}</span>
         <strong>{brl(venda.valor)}</strong>
       </div>
       {venda.pix_qrcode && (

@@ -1,6 +1,6 @@
 # Projeto Sorte Tá de Pé
 
-Loja de números da sorte com e-book. O cliente cria uma conta, escolhe quantos números quer e paga. O sistema reserva números do sorteio ativo e envia tudo por e-mail com o e-book em anexo. O operador acompanha as vendas e exporta o retorno para a Capemisa.
+Loja de produtos digitais de viagem (PDF) que dão números da sorte. O cliente cria uma conta, escolhe os produtos e paga tudo num PIX. O sistema reserva os números do sorteio ativo e envia por e-mail os números e os links de download dos PDFs comprados. O operador acompanha as vendas e exporta o retorno para a Capemisa.
 
 - **Backend:** PHP 8.1+ puro, sem Composer (`backend-php/`)
 - **Frontend:** React com Vite (`frontend/`). O build gera arquivos estáticos, que o próprio PHP entrega
@@ -36,6 +36,7 @@ Ficam fora do Git (ver `.gitignore`): `.env`, `*.db` e `backend-php/data/`, `nod
 backend-php/
   index.php                 roteador da API e entrega do site
   src/app.php               regras: clientes, vendas, pagamento, sorteios, painel
+  src/produtos.php          catálogo (preço, números por unidade, PDF) e downloads
   src/db.php                banco (SQLite/MySQL), .env e respostas HTTP
   src/operadores.php        login e acessos do painel
   src/infinitepay.php       Checkout Integrado da InfinitePay
@@ -43,7 +44,7 @@ backend-php/
   src/email.php             cliente SMTP próprio (STARTTLS/SSL, MIME, anexo)
   src/planilha.php          leitura de XLSX e CSV
   ferramentas/sqlite_para_mysql.php   migra os dados do SQLite para o MySQL
-  assets/ebook_exemplo.pdf  e-book de exemplo (troque via EBOOK_PATH)
+  data/produtos/*.pdf       PDFs dos produtos (fora do Git; suba no servidor à mão)
   lote_exemplo_capemisa.xlsx / .csv   lote de exemplo com 50 números
   numeros_exemplo.csv       lote curto (8), para testar esgotamento
 frontend/src/
@@ -54,12 +55,28 @@ frontend/src/
 
 ## Conta do cliente
 
-O comprador se cadastra uma vez, com nome, CPF validado, e-mail, WhatsApp e senha. Depois, entra com o e-mail ou o CPF e compra quantos números quiser.
+O comprador se cadastra uma vez, com nome, CPF validado, e-mail, WhatsApp e senha. Depois, entra com o e-mail ou o CPF e compra quantas vezes quiser.
 
-- **Compra:** cada compra escolhe uma quantidade de 1 a 100, limitada ao estoque, e gera um único pagamento com o valor total.
-- **Reserva:** no pagamento, todos os números da compra são reservados de uma vez. Se o estoque não cobrir, nenhum é reservado e a venda fica `sem_numero`.
-- **Área do cliente:** mostra os números de cada sorteio, as compras e os pagamentos pendentes.
+- **Compra:** o cliente escolhe a quantidade de cada produto (até 50 de cada) e paga tudo num PIX. Os números de cada produto somam, até 100 por compra e limitados ao estoque.
+- **Reserva:** no pagamento, todos os números da compra são reservados de uma vez. Se o estoque não cobrir, nenhum é reservado e a venda fica `sem_numero`. Os PDFs ficam liberados mesmo assim.
+- **Área do cliente:** mostra os números de cada sorteio, os PDFs para baixar, as compras e os pagamentos pendentes.
 - **Editar cadastro:** o cliente troca o WhatsApp e a senha, sempre confirmando a senha atual. Quando a senha muda, as outras sessões são encerradas.
+
+## Produtos
+
+O catálogo fica em `backend-php/src/produtos.php`:
+
+| Produto | Preço | Números por unidade | PDF |
+|---|---|---|---|
+| Roteiro Gramado | R$ 9,97 | 5 | `data/produtos/roteiro-gramado.pdf` |
+| Roteiro João Pessoa | R$ 9,97 | 5 | `data/produtos/roteiro-joao-pessoa.pdf` |
+| Manual Monte sua Mala: Primavera, Verão, Outono, Inverno | R$ 3,00 | 1 | `data/produtos/mala-<estação>.pdf` |
+| Livro para colorir na viagem: Livro 1 | R$ 5,00 | 2 | `data/produtos/colorir-livro-1.pdf` |
+
+- **Produto novo:** acrescente uma linha em `PRODUTOS` e coloque o PDF no caminho indicado. Um produto sem PDF no servidor fica fora da loja, e o card "E-mail" do painel aponta o arquivo que falta.
+- **Histórico:** cada venda guarda os itens com nome, preço e números do momento da compra (tabela `venda_itens`). Mudar o catálogo não altera as vendas antigas. As vendas de antes do catálogo contam como Roteiro Gramado, com 1 número por unidade.
+- **Entrega:** os PDFs não vão anexados, porque alguns passam do limite de tamanho dos provedores de e-mail (o livro tem 81 MB). O e-mail traz um link por produto, `/api/downloads/<token>/<produto>`. O token é exclusivo de cada compra e o link só funciona com o pagamento confirmado e a venda não cancelada. Os links não expiram e também aparecem na conta do cliente.
+- **Endereço dos links:** usa `URL_PUBLICA` ou, sem ela, o domínio da requisição. Em produção, defina `URL_PUBLICA` para que os links do e-mail apontem sempre para o domínio certo.
 
 ## Painel
 
@@ -138,7 +155,7 @@ O SQL das regras é o mesmo nos dois bancos. As diferenças ficam nos helpers de
 
 O envio roda depois que os números são gravados, então o webhook responde rápido. Se o envio falhar, a venda fica `falha_envio`, com o motivo no painel, e o botão Reenviar tenta de novo. Sem SMTP, o e-mail roda em modo simulado.
 
-Para trocar o e-book, use `EBOOK_PATH`. Para pôr um link do regulamento no e-mail, use `REGULAMENTO_URL`.
+Para pôr um link do regulamento no e-mail, use `REGULAMENTO_URL`. Os PDFs dos produtos estão na seção Produtos.
 
 ## Garantias
 
@@ -153,4 +170,3 @@ Para trocar o e-book, use `EBOOK_PATH`. Para pôr um link do regulamento no e-ma
 | Parte | Hoje | Para produção |
 |---|---|---|
 | WhatsApp | grava a mensagem na tabela `envios` como simulada | Meta Cloud API, Z-API etc. (`entregar_whatsapp()` em `src/app.php`) |
-| E-book | `assets/ebook_exemplo.pdf` de exemplo | trocar pelo roteiro real via `EBOOK_PATH` |

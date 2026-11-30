@@ -90,6 +90,21 @@ function concat_numeros(string $coluna): string
 /** Dados do titulo que vem no arquivo da Capemisa e voltam no CSV de retorno. */
 const COLUNAS_NUMERO_CAPEMISA = ['codigo_plano', 'numero_ordem', 'numero_registro'];
 
+const MYSQL_TABELA = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+
+/** Produtos de cada compra, com nome, valor e numeros copiados do catalogo no momento da venda. */
+const SQL_VENDA_ITENS_MYSQL = "CREATE TABLE IF NOT EXISTS venda_itens (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            venda_id INT NOT NULL,
+            produto VARCHAR(50) NOT NULL,
+            nome VARCHAR(150) NOT NULL,
+            qtd INT NOT NULL,
+            valor_unitario DOUBLE NOT NULL,
+            numeros_por_unidade INT NOT NULL,
+            KEY idx_itens_venda (venda_id),
+            FOREIGN KEY (venda_id) REFERENCES vendas(id)
+        )";
+
 /**
  * Schema MySQL (InnoDB, utf8mb4). Criado uma vez, quando a tabela config ainda nao existe.
  * Bases SQLite antigas migram com: php ferramentas/sqlite_para_mysql.php
@@ -107,6 +122,10 @@ function init_mysql(PDO $pdo): void
         if (!in_array('nome_social', array_column($pdo->query('SHOW COLUMNS FROM clientes')->fetchAll(), 'Field'), true)) {
             $pdo->exec('ALTER TABLE clientes ADD COLUMN nome_social VARCHAR(150) NULL AFTER nome');
         }
+        if (!in_array('token_download', array_column($pdo->query('SHOW COLUMNS FROM vendas')->fetchAll(), 'Field'), true)) {
+            $pdo->exec('ALTER TABLE vendas ADD COLUMN token_download CHAR(32) NULL UNIQUE');
+        }
+        $pdo->exec(SQL_VENDA_ITENS_MYSQL . MYSQL_TABELA);
         return;
     }
     $agora = 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP';
@@ -154,6 +173,7 @@ function init_mysql(PDO $pdo): void
             pix_qrcode MEDIUMTEXT NULL,
             link_pagamento VARCHAR(1000) NULL,
             conferido_em BIGINT NULL,
+            token_download CHAR(32) NULL UNIQUE,   -- libera os links de download da compra
             status VARCHAR(30) NOT NULL DEFAULT 'aguardando_pagamento',
             criado_em {$agora},
             pago_em DATETIME NULL,
@@ -181,6 +201,7 @@ function init_mysql(PDO $pdo): void
             FOREIGN KEY (sorteio_id) REFERENCES sorteios(id),
             FOREIGN KEY (venda_id) REFERENCES vendas(id)
         )",
+        SQL_VENDA_ITENS_MYSQL,
         "CREATE TABLE IF NOT EXISTS envios (
             id INT AUTO_INCREMENT PRIMARY KEY,
             venda_id INT NOT NULL,
@@ -226,7 +247,7 @@ function init_mysql(PDO $pdo): void
         "INSERT IGNORE INTO config VALUES ('vendas_pausadas','0'), ('alerta_estoque_minimo','3'), ('valor_ebook','9.97')",
     ];
     foreach ($tabelas as $sql) {
-        $pdo->exec($sql . (str_starts_with($sql, 'CREATE') ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : ''));
+        $pdo->exec($sql . (str_starts_with($sql, 'CREATE') ? MYSQL_TABELA : ''));
     }
 }
 
@@ -324,6 +345,16 @@ CREATE TABLE IF NOT EXISTS sessoes_cliente (
   cliente_id INTEGER NOT NULL REFERENCES clientes(id),
   criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+CREATE TABLE IF NOT EXISTS venda_itens (   -- produtos de cada compra, copiados do catalogo na venda
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  venda_id INTEGER NOT NULL REFERENCES vendas(id),
+  produto TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  qtd INTEGER NOT NULL,
+  valor_unitario REAL NOT NULL,
+  numeros_por_unidade INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_itens_venda ON venda_itens(venda_id);
 SQL);
     // migracoes de bases antigas
     $cols = array_column($pdo->query('PRAGMA table_info(envios)')->fetchAll(), 'name');
@@ -337,7 +368,7 @@ SQL);
     if (!in_array('qtd', $cols, true)) {
         $pdo->exec('ALTER TABLE vendas ADD COLUMN qtd INTEGER NOT NULL DEFAULT 1');
     }
-    foreach (['pix_qrcode TEXT', 'link_pagamento TEXT', 'conferido_em INTEGER'] as $col) {
+    foreach (['pix_qrcode TEXT', 'link_pagamento TEXT', 'conferido_em INTEGER', 'token_download TEXT'] as $col) {
         if (!in_array(explode(' ', $col)[0], $cols, true)) {
             $pdo->exec("ALTER TABLE vendas ADD COLUMN {$col}");
         }
@@ -360,6 +391,7 @@ SQL);
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_vendas_cliente ON vendas(cliente_id)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_numeros_sorteio ON numeros(sorteio_id, status)');
     $pdo->exec('CREATE INDEX IF NOT EXISTS idx_numeros_venda ON numeros(venda_id)');
+    $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_vendas_token ON vendas(token_download)');
 }
 
 /**

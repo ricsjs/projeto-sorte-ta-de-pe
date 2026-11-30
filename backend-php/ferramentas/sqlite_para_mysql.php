@@ -50,7 +50,7 @@ foreach (['vendas', 'clientes', 'numeros'] as $t) {
 }
 
 // ordem respeita as chaves estrangeiras
-$tabelas = ['sorteios', 'lotes', 'clientes', 'vendas', 'numeros', 'envios', 'operadores',
+$tabelas = ['sorteios', 'lotes', 'clientes', 'vendas', 'venda_itens', 'numeros', 'envios', 'operadores',
             'sessoes_operador', 'tentativas_login', 'sessoes_cliente', 'config'];
 
 $mysql->beginTransaction();
