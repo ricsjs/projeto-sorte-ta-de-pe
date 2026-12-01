@@ -40,6 +40,23 @@ export default function Loja() {
   const [status, setStatus] = useState(null)
   const [conta, setConta] = useState(undefined)   // undefined = carregando, null = deslogado
   const [venda, setVenda] = useState(null)
+  // categoria pedida pelo endereco (#roteiro, #mala, #colorir) ou pelos cartoes do topo.
+  // Sem login, desce ate o cadastro e guarda o pedido; depois do login, desce ate a categoria.
+  const [alvo, setAlvo] = useState(() => window.location.hash.slice(1) || null)
+
+  useEffect(() => {
+    const aoMudar = () => setAlvo(window.location.hash.slice(1) || null)
+    window.addEventListener('hashchange', aoMudar)
+    return () => window.removeEventListener('hashchange', aoMudar)
+  }, [])
+
+  useEffect(() => {
+    if (!alvo || !status || conta === undefined) return
+    if (!status.produtos?.some((p) => p.categoria === alvo)) { setAlvo(null); return }   // hash que nao e categoria
+    if (!conta) { requestAnimationFrame(() => irPara('acesso')); return }
+    requestAnimationFrame(() => irPara(`cat-${alvo}`, 'comprar'))
+    setAlvo(null)
+  }, [alvo, status, conta])
 
   const carregarStatus = () => api.lojaStatus().then(setStatus).catch(() => {})
   const carregarConta = () => {
@@ -68,7 +85,7 @@ export default function Loja() {
 
   return (
     <>
-      <Topo status={status} logado={!!conta} />
+      <Topo status={status} logado={!!conta} onEscolher={setAlvo} />
       {!conta && <>
         <ol className="passos">
           <li><span className="n">1</span><span><b>Crie sua conta</b>Uma vez só, com seu CPF.</span></li>
@@ -92,14 +109,19 @@ function irPara(...ids) {
   setTimeout(() => el.classList.remove('destaque'), 1600)
 }
 
-function Topo({ status, logado }) {
-  // deslogado: cadastro/login; logado: o bloco da categoria (ou o card de compra, se a loja estiver fechada)
-  const abrir = (cat) => (logado ? irPara(`cat-${cat}`, 'comprar') : irPara('acesso'))
+function Topo({ status, logado, onEscolher }) {
+  // deslogado: cadastro/login, lembrando a categoria para depois do login;
+  // logado: o bloco da categoria (ou o card de compra, se a loja estiver fechada)
+  const abrir = (cat) => {
+    if (logado) { irPara(`cat-${cat}`, 'comprar'); return }
+    onEscolher(cat)
+    irPara('acesso')
+  }
   const vendidos = Math.max(0, (status.total ?? 0) - status.livres)
   return (
     <section className="card hero">
       <span className="tag">E-book + sorteio pela Loteria Federal</span>
-      <h1>Sua viagem que concorre no sorteio</h1>
+      <h1>PRODUTOS DIGITAIS QUE MELHORAM SUA EXPERIÊNCIA E AINDA PODEM TE DAR UM PRÊMIO</h1>
       <p>Roteiros, manuais de mala e livros para colorir. Cada produto vale números da sorte: quanto mais números, mais chances você tem.</p>
       {status.sorteio && <p style={{ margin: '0 0 12px' }}><b>{status.sorteio.nome}</b>{status.sorteio.data_sorteio && ` · sorteio em ${status.sorteio.data_sorteio.split('-').reverse().join('/')}`}</p>}
       <div className="chips">
