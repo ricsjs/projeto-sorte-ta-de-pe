@@ -71,7 +71,8 @@ O catálogo fica em `backend-php/src/produtos.php`:
 | Roteiro Gramado | R$ 9,97 | 5 | `data/produtos/roteiro-gramado.pdf` |
 | Roteiro João Pessoa | R$ 9,97 | 5 | `data/produtos/roteiro-joao-pessoa.pdf` |
 | Manual Monte sua Mala: Primavera, Verão, Outono, Inverno | R$ 3,00 | 1 | `data/produtos/mala-<estação>.pdf` |
-| Livro para colorir na viagem: Livro 1 | R$ 5,00 | 2 | `data/produtos/colorir-livro-1.pdf` |
+| Livro para colorir: Uma aventura em Foz do Iguaçu | R$ 5,00 | 2 | `data/produtos/colorir-livro-1.pdf` |
+| Livro para colorir: Uma aventura em João Pessoa | R$ 5,00 | 2 | `data/produtos/colorir-livro-2.pdf` |
 
 - **Produto novo:** acrescente uma linha em `PRODUTOS` e coloque o PDF no caminho indicado. Um produto sem PDF no servidor fica fora da loja, e o card "E-mail" do painel aponta o arquivo que falta.
 - **Histórico:** cada venda guarda os itens com nome, preço e números do momento da compra (tabela `venda_itens`). Mudar o catálogo não altera as vendas antigas. As vendas de antes do catálogo contam como Roteiro Gramado, com 1 número por unidade.

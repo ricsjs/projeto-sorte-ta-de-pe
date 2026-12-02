@@ -30,8 +30,10 @@ const PRODUTOS = [
                       'valor' => 3.00, 'numeros' => 1, 'arquivo' => 'data/produtos/mala-outono.pdf'],
     'mala-inverno' => ['categoria' => 'mala', 'nome' => 'Manual Monte sua Mala: Inverno', 'curto' => 'Inverno',
                        'valor' => 3.00, 'numeros' => 1, 'arquivo' => 'data/produtos/mala-inverno.pdf'],
-    'colorir-livro-1' => ['categoria' => 'colorir', 'nome' => 'Livro para colorir na viagem: Livro 1', 'curto' => 'Livro 1',
+    'colorir-livro-1' => ['categoria' => 'colorir', 'nome' => 'Livro para colorir: Uma aventura em Foz do Iguaçu', 'curto' => 'Uma aventura em Foz do Iguaçu',
                           'valor' => 5.00, 'numeros' => 2, 'arquivo' => 'data/produtos/colorir-livro-1.pdf'],
+    'colorir-livro-2' => ['categoria' => 'colorir', 'nome' => 'Livro para colorir: Uma aventura em João Pessoa', 'curto' => 'Uma aventura em João Pessoa',
+                          'valor' => 5.00, 'numeros' => 2, 'arquivo' => 'data/produtos/colorir-livro-2.pdf'],
 ];
 
 /** Vendas de antes do catalogo nao tem itens: eram todas do roteiro de Gramado, 1 numero cada. */
